@@ -3183,6 +3183,8 @@ function switchTab(tab){
   document.getElementById('electricoView').style.display = (tab === 'ELECTRICO') ? 'block' : 'none';
   document.getElementById('sitesView').style.display = (tab === 'SITES') ? 'block' : 'none';
   document.getElementById('caidosView').style.display = (tab === 'CAIDOS') ? 'block' : 'none';
+  /* VISTAS SIN KPI NI HOJAS DE CASOS: en Validador y Celdas solo se ve la propia vista */
+  ['kpiBar','tabsBar'].forEach(function(id){ var e = document.getElementById(id); if(e) e.style.display = (tab === 'CAIDOS' || tab === 'CELDAS') ? 'none' : ''; });
   document.getElementById('celdasView').style.display = (tab === 'CELDAS') ? 'block' : 'none';
   if(tab === 'CAIDOS' && window.ensureCaidosFrame) window.ensureCaidosFrame();
   if(tab === 'CAIDOS' && window.ensureCeldasFrame) window.ensureCeldasFrame();   // DEGRADACIÓN (CELDAS CAÍDAS)
