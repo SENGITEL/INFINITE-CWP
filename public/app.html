@@ -9551,5 +9551,110 @@ loadAll(true).then(offerPendingRestore).then(archLoadIndex);
   });
 })();
 </script>
+<script>
+/* PASE DE TURNO CORREO: un solo botón + diálogo que arma el correo del pase de turno */
+(function(){
+  var PASE_CFG = {
+    para: 'DL_Relevo_de_Turno_NOC_CWP@cwpanama.com',
+    cc: 'Noc.Alarma@cwpanama.com',
+    outlook: 'https://outlook.cloud.microsoft/mail/deeplink/compose'
+  };
+  var TURNOS = {A:'A (06:00 – 14:00)', B:'B (14:00 – 22:00)', C:'C (22:00 – 06:00)'};
+  function turnoActual(){var h=new Date().getHours();return h>=6&&h<14?'A':(h>=14&&h<22?'B':'C');}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+
+  function resumenTexto(){
+    var d=getShiftSummaryData(), L=[];
+    L.push('Resumen al '+d.generadoEn+':');
+    L.push('- Casos activos: '+d.activos.length+' ('+d.detalleGestor+')');
+    L.push('- Críticos (En Gestión): '+d.criticos.length);
+    L.push('- Escalados IP / DWDM: '+d.escalados.length);
+    L.push('- Pendientes por cierre: '+d.pendientes.length);
+    L.push('- Reportes eléctricos activos: '+d.electricoActivos.length+(d.avisosPendientes?' ('+d.avisosPendientes+' aviso'+(d.avisosPendientes===1?'':'s')+' pendiente'+(d.avisosPendientes===1?'':'s')+')':''));
+    try{
+      var g=groupByProvincia(d.criticos);
+      if(g.length){L.push('');L.push('Críticos por provincia: '+g.map(function(x){return x[0]+' '+x[1].length}).join(' · '))}
+    }catch(e){}
+    return L.join('\n');
+  }
+  function armar(turno){
+    var f=new Date().toLocaleDateString('es-CO',{day:'2-digit',month:'2-digit',year:'numeric'});
+    return {
+      asunto:'Se comparte pase de turno '+turno,
+      cuerpo:'Buen día,\n\nSe comparte pase de turno '+turno+' ('+f+').\n\n'+resumenTexto()+'\n\nSe adjunta el detalle en Excel.\n\nSaludos.'
+    };
+  }
+  function copiar(texto,ok){
+    var fin=function(v){showToast(v?ok:'No se pudo copiar. Selecciona y copia el texto manualmente.',v?undefined:'error')};
+    if(typeof copyTextToClipboard==='function'){copyTextToClipboard(texto).then(fin,function(){fin(false)});return}
+    try{navigator.clipboard.writeText(texto).then(function(){fin(true)},function(){fin(false)})}catch(e){fin(false)}
+  }
+
+  function abrirPase(){
+    if(document.getElementById('paseTurnoOverlay'))return;
+    var turno=turnoActual(), m=armar(turno);
+    var ov=document.createElement('div');ov.className='overlay';ov.id='paseTurnoOverlay';
+    var inp='width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid var(--line,#33414f);border-radius:8px;background:var(--panel-2,transparent);color:inherit;font:inherit';
+    ov.innerHTML='<div class="modal wide" style="max-width:760px">'+
+      '<div class="modal-header"><h2>📋 Reporte pase de turno</h2><button type="button" class="modal-close-btn" id="ptX" title="Cerrar">✕</button></div>'+
+      '<div style="display:grid;grid-template-columns:150px 1fr;gap:8px 12px;align-items:center;margin-bottom:10px">'+
+        '<label>Turno que se entrega</label><select id="ptTurno" style="'+inp+';max-width:240px">'+Object.keys(TURNOS).map(function(k){return '<option value="'+k+'"'+(k===turno?' selected':'')+'>'+esc(TURNOS[k])+'</option>'}).join('')+'</select>'+
+        '<label>Para</label><input id="ptPara" type="text" style="'+inp+'" value="'+esc(PASE_CFG.para)+'">'+
+        '<label>CC</label><input id="ptCc" type="text" style="'+inp+'" value="'+esc(PASE_CFG.cc)+'">'+
+        '<label>Asunto</label><input id="ptAsunto" type="text" style="'+inp+'" value="'+esc(m.asunto)+'">'+
+      '</div>'+
+      '<label>Cuerpo del correo</label><textarea id="ptCuerpo" rows="15" style="'+inp+';margin-top:4px;resize:vertical">'+esc(m.cuerpo)+'</textarea>'+
+      '<div style="font-size:12px;opacity:.75;margin-top:6px">Outlook web no deja adjuntar por enlace: descarga el Excel y arrástralo al correo que se abre.</div>'+
+      '<div class="modal-actions"><div class="vip-mail-actions-left"><button type="button" class="btn-ghost" id="ptCopy">Copiar cuerpo</button></div>'+
+      '<div class="modal-actions-right"><button type="button" class="btn-ghost" id="ptCerrar">Cerrar</button>'+
+      '<button type="button" class="btn-ghost" id="shiftSummaryDownloadBtn">⬇ Descargar Excel</button>'+
+      '<button type="button" class="btn-primary" id="ptOutlook">✉ Abrir en Outlook web</button></div></div></div>';
+    document.body.appendChild(ov);
+    var $=function(i){return document.getElementById(i)};
+    var cerrar=function(){ov.remove()};
+    ov.addEventListener('click',function(e){if(e.target===ov)cerrar()});
+    $('ptX').onclick=cerrar;$('ptCerrar').onclick=cerrar;
+    // al cambiar el turno se actualiza el "X" del asunto y del cuerpo sin pisar otras ediciones
+    var prev=turno;
+    $('ptTurno').onchange=function(){
+      var n=this.value, re=new RegExp('(pase de turno )'+prev+'\\b','g');
+      $('ptAsunto').value=$('ptAsunto').value.replace(re,'$1'+n);
+      $('ptCuerpo').value=$('ptCuerpo').value.replace(re,'$1'+n);
+      prev=n;
+    };
+    $('ptCopy').onclick=function(){copiar($('ptCuerpo').value,'Cuerpo copiado')};
+    $('shiftSummaryDownloadBtn').onclick=function(){
+      if(typeof downloadShiftSummaryExcel==='function')downloadShiftSummaryExcel();
+      else showToast('No encuentro la función de descarga del Excel.','error');
+    };
+    $('ptOutlook').onclick=function(){
+      var q=['to='+encodeURIComponent($('ptPara').value.trim()),'cc='+encodeURIComponent($('ptCc').value.trim()),
+             'subject='+encodeURIComponent($('ptAsunto').value),'body='+encodeURIComponent($('ptCuerpo').value)].join('&');
+      var w=window.open(PASE_CFG.outlook+'?'+q,'_blank','noopener');
+      if(!w)showToast('El navegador bloqueó la ventana. Permite ventanas emergentes para este sitio.','error');
+    };
+  }
+
+  // Botón único: reutiliza #shiftSummaryBtn y apaga los demás botones de turno de su misma barra
+  function ajustar(){
+    var b=document.getElementById('shiftSummaryBtn');if(!b)return;
+    if(b.textContent.indexOf('Reporte pase de turno')<0)b.textContent='📋 Reporte pase de turno';
+    b.title='Armar el correo del pase de turno';
+    var bar=b.parentElement;if(!bar)return;
+    Array.prototype.forEach.call(bar.children,function(x){
+      if(x===b||x.tagName!=='BUTTON'||x.style.display==='none')return;
+      if(/turno/i.test(x.textContent+' '+(x.title||'')+' '+x.id))x.style.display='none';
+    });
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest&&e.target.closest('#shiftSummaryBtn');if(!b)return;
+    e.preventDefault();e.stopImmediatePropagation();abrirPase();
+  },true);
+  var pend=false;
+  function prog(){if(pend)return;pend=true;requestAnimationFrame(function(){pend=false;try{ajustar()}catch(e){}})}
+  new MutationObserver(prog).observe(document.body,{childList:true,subtree:true});
+  ajustar();
+})();
+</script>
 </body>
 </html>
