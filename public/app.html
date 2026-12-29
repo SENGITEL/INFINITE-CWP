@@ -9718,5 +9718,72 @@ loadAll(true).then(offerPendingRestore).then(archLoadIndex);
   go();
 })();
 </script>
+<script>
+/* REGISTRO DIRECTO DESDE EL VALIDADOR: 📎 / ⚡ / 📝 crean el registro en la bitácora sin abrir el formulario ni cambiar de pestaña */
+(function(){
+  var viejo=window.mimRegistrar;window.mimRegistrarForm=viejo;
+  function esc(s){return typeof escapeHtml==='function'?escapeHtml(String(s==null?'':s)):String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  function esH(s){return String(s.vendor||'').toLowerCase()==='huawei'}
+  function catDe(s){if(s.kind==='power')return (s.rt==='gen'||s.rt==='mg')?'EN GENERADOR':'EN BATERIAS';if(s.kind==='deg')return 'DEGRADACION';return 'CAIDA DIRECTA'}
+  function procDe(s){return s.kind==='backup'?'Culmina respaldo, Indisponible':s.kind==='power'?(s.rt==='gen'?'En Generador':'En Baterías'):s.kind==='deg'?'Degradación de celdas':''}
+  function yaAbierto(id){
+    try{var fuera=(typeof ESTADOS_FUERA_DE_CASOS_ACTIVOS!=='undefined')?ESTADOS_FUERA_DE_CASOS_ACTIVOS:['CERRADO','INGRESO','SALIDA','TP (CHANGE)'];
+      var r=records.filter(function(x){return String(x.serviceId||'').toLowerCase()===String(id).toLowerCase()&&fuera.indexOf(x.estado)<0})[0];return r?r.estado:''}catch(e){return ''}
+  }
+  function pedirTk(faltan,alAceptar){
+    var viejoOv=document.getElementById('regDirTk');if(viejoOv)viejoOv.remove();
+    var ov=document.createElement('div');ov.id='regDirTk';
+    ov.style.cssText='position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:12px';
+    var inp='padding:7px 9px;border:1px solid var(--line,#33414f);border-radius:8px;background:var(--panel-2,transparent);color:inherit;font:inherit';
+    ov.innerHTML='<div style="background:var(--panel,#1b2430);color:var(--text,#e6edf3);border:1px solid var(--line,#33414f);border-radius:14px;padding:18px 20px;width:min(420px,96vw)">'+
+      '<h3 style="margin:0 0 6px">Falta el TK de OTS</h3>'+
+      '<div style="font-size:13px;opacity:.8;margin-bottom:10px">Sin TK: '+faltan.map(function(s){return esc(s.id)}).join(', ')+'. La bitácora exige al menos uno.</div>'+
+      '<div style="display:flex;gap:8px"><select id="rdSev" style="'+inp+'"><option value="3">Sev 3</option><option value="4">Sev 4</option></select><input id="rdTk" inputmode="numeric" placeholder="Número de TK" style="'+inp+';flex:1"></div>'+
+      '<div id="rdMsg" style="color:#ff7b70;font-size:12px;min-height:16px;margin-top:6px"></div>'+
+      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px"><button type="button" class="btn-ghost" id="rdNo">Cancelar</button><button type="button" class="btn-primary" id="rdOk">Registrar</button></div></div>';
+    document.body.appendChild(ov);
+    var q=function(i){return ov.querySelector(i)};q('#rdTk').focus();
+    var cerrar=function(){ov.remove()};
+    q('#rdNo').onclick=cerrar;ov.addEventListener('mousedown',function(e){if(e.target===ov)cerrar()});
+    var ok=function(){var v=q('#rdTk').value.trim();if(!/^\d+$/.test(v)){q('#rdMsg').textContent='Escribe solo números';return}cerrar();alAceptar({id:v,sev:+q('#rdSev').value})};
+    q('#rdOk').onclick=ok;q('#rdTk').addEventListener('keydown',function(e){if(e.key==='Enter')ok()});
+  }
+  function crear(sitios,modo,tkExtra){
+    var gid=sitios.length>1?uid():undefined,hoy=(typeof fechaLocalHoy==='function')?fechaLocalHoy():'',nuevos=[],resumen=[];
+    sitios.forEach(function(s){
+      var ot=(s.ots&&s.ots.id)?s.ots:tkExtra,site=null;try{site=lookupSiteById(s.id)}catch(e){}
+      var nombre=(site&&site.siteName)||s.name||'',gestor=esH(s)?'HUAWEI':'ERICSSON',cat=catDe(s),proc=procDe(s),
+          s3=(ot&&ot.sev!==4)?String(ot.id):'',s4=(ot&&ot.sev===4)?String(ot.id):'',
+          vipVal=site?(normalizeVip(site.vip)||'NO'):'NO',segVal=site?(normalizeVip(site.seguridad)||''):'',
+          rep=(modo==='reporte'),ahora=Date.now();
+      var teams='';try{teams=generateTeamsText({otsSev1:s3,serviceId:s.id,otsSev2:s4,nombreSitio:nombre,categoria:sitios.length>1?cat:'',proceso:proc,observacion:'',dependencias:[],alarmas:(s.alarms||[]).slice()})}catch(e){}
+      var rec={id:uid(),gestor:gestor,...(typeof coreFormFields==='function'?coreFormFields():{}),estado:'EN GESTION',otsSev1:s3,fechaAlarma:hoy,otsSev2:s4,tpChange:'',
+        serviceId:s.id,nombreSitio:nombre,categoria:sitios.length>1?cat:'',tipoProceso:sitios.length>1?'MASIVO':'UNICO',proceso:proc,observacion:'',contacto:'',celular:'',actividad:'',
+        changeInicio:'',changeCierre:'',salidaAt:null,cerradoAt:null,vip:vipVal,seguridad:segVal,teams:teams,
+        reporteElectrico:rep,reporteElectricoEnviado:false,reporteElectricoTexto:'',reporteElectricoProveedor:'',reporteElectricoEstado:'',
+        reporteElectricoCreatedAt:rep?ahora:null,reporteElectricoSeguimientoAt:null,seguimientoSolicitado:false,seguimientoSolicitadoAt:null,
+        seguimientoSolicitadoAtendido:false,seguimientoSolicitadoCount:0,seguimientoTexto:'',dependencias:[],createdAt:ahora};
+      if(gid)rec.masivoGroupId=gid;
+      nuevos.push(rec);resumen.push(s.id+(ot?' (TK '+ot.id+')':''));
+    });
+    var add=function(list){nuevos.forEach(function(nr){if(!list.some(function(x){return x.id===nr.id}))list.push(nr)})};
+    applyRecordsLocally(add);
+    showToast('Registrado en la bitácora: '+resumen.join(', ')+(modo==='reporte'?' · reporte eléctrico solicitado':''));
+    commitRecordsChange(add,{alreadyApplied:true});
+  }
+  window.mimRegistrar=function(sites,modo){
+    try{
+      sites=(sites||[]).filter(function(s){return s&&s.id});if(!sites.length)return;
+      if(typeof IS_CORE!=='undefined'&&IS_CORE){showToast('Esta función aún no está disponible en la hoja CORE.','info');return}
+      if(typeof applyRecordsLocally!=='function'||typeof commitRecordsChange!=='function'||typeof uid!=='function'){if(viejo)return viejo(sites,modo);return}
+      var dup=[],buenos=[];sites.forEach(function(s){var a=yaAbierto(s.id);if(a)dup.push(s.id+' ('+a+')');else buenos.push(s)});
+      if(dup.length)showToast('Ya tiene caso abierto, no se duplicó: '+dup.join(', '),'info');
+      if(!buenos.length)return;
+      var faltan=buenos.filter(function(s){return !(s.ots&&s.ots.id)});
+      if(faltan.length)pedirTk(faltan,function(tk){crear(buenos,modo,tk)});else crear(buenos,modo,null);
+    }catch(e){try{showToast('No pude registrar: '+e.message,'error')}catch(_){}}
+  };
+})();
+</script>
 </body>
 </html>
