@@ -1277,6 +1277,12 @@
   .idq-pick.active{ color:var(--accent); border-color:var(--accent); }
   .idq-card{ display:none; background:var(--panel-2); border:1px solid var(--line-soft); border-radius:12px; padding:12px 14px; max-height:50vh; overflow:auto; }
   .idq-card.show{ display:block; }
+/* CONSULTOR CORE */
+  .idq-card .idq-nota{margin:6px 0 2px;padding:7px 10px;border-radius:8px;font-size:12.5px;background:var(--panel);border:1px solid var(--line);color:var(--text-dim)}
+  .idq-card .idq-nota.warn{border-color:#d9a43a;color:#d9a43a}
+  .idq-pick .idq-pk{opacity:.6;margin-left:6px;font-size:11px}
+  /* CORE y CELDAS CAÍDAS retirados de la pantalla (no se borran datos ni código) */
+  #domainSwitch button[data-domain="CORE"], #domainSwitch button[data-view="CELDAS"], #celdasBtn, .tab[data-tab="CELDAS"]{display:none !important}
   .idq-card-top{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; }
   .idq-name{ font-size:15px; font-weight:800; }
   .idq-id{ font-family:var(--font-mono); font-size:12px; color:var(--text-dim); }
@@ -1629,7 +1635,7 @@
       —sin pisar lo que otros gestores guardaron mientras tanto— y se guarda sin refrescar. */
 let sessionExpired = false, sessionTimer = null, sessionBanner = null;
 let pendingRecords = false, pendingSites = false;
-const DOMAIN = (()=>{ try{ return localStorage.getItem('noc-domain') === 'CORE' ? 'CORE' : 'RAN'; }catch(e){ return 'RAN'; } })();
+const DOMAIN = 'RAN'; /* CORE retirado de la pantalla */
 const IS_CORE = DOMAIN === 'CORE';
 const CORE_SUFFIX = IS_CORE ? '-core' : '';
 const PENDING_BACKUP_KEY = 'bitacora-sin-guardar' + CORE_SUFFIX;
@@ -9014,7 +9020,52 @@ loadAll(true).then(offerPendingRestore).then(archLoadIndex);
     cardEl.classList.add('show');
     listEl.querySelectorAll('.idq-pick').forEach(b => b.classList.toggle('active', b.dataset.sid === val(s.siteId)));
   }
-  function search(){
+/* CONSULTOR CORE */
+  const _CM = 'core';
+  MODES[_CM] = { label:'Equipo Core', ph:'Equipo, team (VAS, IMS…) o país, por ejemplo JFEPG01' };
+  const _cn = s => String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  function coreTodos(){
+    const out = [];
+    try{
+      Object.keys(CORE_ELEMENTOS).forEach(p => (CORE_ELEMENTOS[p]||[]).forEach(e =>
+        out.push({ nombre:e[0], team:e[1], nota:e[2]||'', pais:p, paisN:(typeof corePaisNombre==='function'?corePaisNombre(p):p) })));
+    }catch(e){}
+    return out;
+  }
+  function showCoreCard(c){
+    current = { __core:true, c:c };
+    const f = [['Team', c.team], ['País', c.paisN + ' (' + c.pais + ')']].map(([l,v]) =>
+      `<div class="idq-field"><span class="k">${l}</span><span class="v"><span>${escapeHtml(v)}</span><button type="button" class="copy-btn" data-idqcopy="${escapeHtml(v)}" title="Copiar">📋</button></span></div>`).join('');
+    const warn = /no (est[aá] en producci|operativo|productivo|comercial)|fuera de producci|omitir|ya no se escalan/i.test(c.nota);
+    cardEl.innerHTML = `
+      <div class="idq-card-top">
+        <div><div class="idq-name">${escapeHtml(c.nombre)}</div><div class="idq-id">Equipo Core · ${escapeHtml(c.paisN)}</div></div>
+        <span class="idq-vip yes">${escapeHtml(c.team)}</span>
+      </div>
+      ${f}
+      ${c.nota ? `<div class="idq-nota${warn?' warn':''}">${warn?'⚠ ':'ℹ '}${escapeHtml(c.nota)}</div>` : ''}
+      <div class="idq-actions"><button type="button" class="btn-ghost" data-idqact="copyall">📋 Copiar ficha</button></div>`;
+    cardEl.classList.add('show');
+    listEl.querySelectorAll('.idq-pick').forEach(b => b.classList.toggle('active', b.dataset.core === c.pais + '|' + c.nombre));
+  }
+  function searchCore(){
+    resetResults();
+    const t = _cn(input.value);
+    if(!t){ setMsg('Escribe un equipo, un team o un país'); return; }
+    const todos = coreTodos();
+    if(!todos.length){ setMsg('No encontré el catálogo de equipos Core.'); return; }
+    let res = todos.filter(c => _cn(c.nombre) === t), partial = false;
+    if(!res.length){ res = todos.filter(c => _cn(c.team) === t || _cn(c.paisN) === t || _cn(c.pais) === t); }
+    if(!res.length){ partial = true; res = todos.filter(c => _cn(c.nombre).includes(t) || _cn(c.team).includes(t) || _cn(c.paisN).includes(t)); }
+    if(!res.length){ setMsg('No hay equipos Core con "' + input.value.trim() + '"'); return; }
+    if(res.length === 1){ showCoreCard(res[0]); if(partial) setMsg('Coincidencia parcial: ' + res[0].nombre, true); return; }
+    const shown = res.slice(0, 40);
+    setMsg((partial ? 'No hay coincidencia exacta. Posibles equipos' : res.length + ' equipos') + (res.length > shown.length ? ' (primeros ' + shown.length + ')' : '') + ':', true);
+    listEl.innerHTML = shown.map(c =>
+      `<button type="button" class="idq-pick" data-core="${escapeHtml(c.pais + '|' + c.nombre)}">${escapeHtml(c.nombre)}<span class="idq-pk">${escapeHtml(c.team)} · ${escapeHtml(c.pais)}</span></button>`).join('');
+    if(res.length <= 12 || !partial) showCoreCard(res[0]);
+  }
+  function searchSitios(){
     resetResults();
     const t = norm(input.value);
     if(!t){ setMsg('Escribe un valor para buscar por ' + MODES[mode].label); return; }
@@ -9036,6 +9087,7 @@ loadAll(true).then(offerPendingRestore).then(archLoadIndex);
     ).join('');
     if(!partial) showCard(res[0]);
   }
+  function search(){ return mode === 'core' ? searchCore() : searchSitios(); }
   function openPanel(){
     panel.classList.add('open');
     input.focus(); input.select();
@@ -9053,6 +9105,7 @@ loadAll(true).then(offerPendingRestore).then(archLoadIndex);
   });
   listEl.addEventListener('click', e => {
     const b = e.target.closest('.idq-pick'); if(!b) return;
+    if(b.dataset.core){ const c = coreTodos().find(x => x.pais + '|' + x.nombre === b.dataset.core); if(c) showCoreCard(c); return; }
     const s = sites.find(x => val(x.siteId) === b.dataset.sid);
     if(s) showCard(s);
   });
@@ -9066,8 +9119,12 @@ loadAll(true).then(offerPendingRestore).then(archLoadIndex);
     const a = e.target.closest('[data-idqact]');
     if(!a || !current) return;
     if(a.dataset.idqact === 'copyall'){
-      const lines = ['Id: ' + val(current.siteId), 'Name: ' + val(current.siteName)];
+      let lines;
+      if(current.__core){ const c = current.c; lines = ['Equipo: ' + c.nombre, 'Team: ' + c.team, 'País: ' + c.paisN]; if(c.nota) lines.push('Nota: ' + c.nota); }
+      else {
+      lines = ['Id: ' + val(current.siteId), 'Name: ' + val(current.siteName)];
       FIELDS.forEach(([k,l]) => { const v = val(current[k]); if(v) lines.push(l + ': ' + v); });
+      }
       const ok = await copyTextToClipboard(lines.join('\n'));
       showToast(ok ? 'Ficha copiada' : 'No se pudo copiar', ok ? 'success' : 'error');
     } else if(a.dataset.idqact === 'map'){
